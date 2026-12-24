@@ -73,18 +73,21 @@
   function drawStack() {
     const stack = machine?.stack ?? [];
     // 도티와 말풍선이 들어갈 자리를 남기고 쌓을 수 있는 블록 수
-    const small = narrow.matches;
-    const room = small ? 3 : Math.max(3, Math.floor(($("scene").clientHeight - 32 - 64 - 74) / 40));
+    const room = narrow.matches ? 4 : Math.max(3, Math.floor(($("scene").clientHeight - 32 - 74) / 52) - 1);
     const shown = stack.length > room ? stack.slice(1 - room) : stack;
     $("blocks").replaceChildren(...shown.map((value) => {
       const block = document.createElement("div");
-      block.textContent = shorten(value);
+      const text = String(value);
+      block.textContent = text.length > 10 ? `${text.slice(0, 3)}…\n${text.slice(-4)}` : text;
+      block.classList.toggle("long", text.length > 3);
+      block.title = text.slice(0, 200);
       return block;
     }).reverse());
     if (shown.length < stack.length) {
       const more = document.createElement("div");
       more.className = "more";
-      more.textContent = `아래에 ${stack.length - shown.length}개`;
+      more.textContent = `+${stack.length - shown.length}`;
+      more.title = `아래에 ${stack.length - shown.length}개 더 있음`;
       $("blocks").append(more);
     }
     $("pile").setAttribute("aria-label", `스택 ${stack.length}개, 맨 위 ${stack.length ? shorten(stack.at(-1)) : "없음"}`);
