@@ -15,11 +15,20 @@
     <h1>Hoitja</h1>
     <p>도티가 블록을 쌓으며 실행하는 언어</p>
   </div>
+  <div id="babies" aria-label="변수"></div>
   <div id="pile" role="img" aria-label="스택">
     <div id="hero"><p id="bubble" hidden></p></div>
     <div id="blocks"></div>
   </div>
-  <div id="babies" aria-label="변수"></div>
+  <section id="board">
+    <div class="top"><h2>출력</h2><span id="status"></span></div>
+    <pre id="output" tabindex="0" aria-label="출력"></pre>
+    <form id="ask" hidden>
+      <label for="line">정수나 문자 하나를 입력하세요</label>
+      <div class="row"><input id="line" autocomplete="off" enterkeyhint="send"><button class="primary">넣기</button></div>
+    </form>
+    <div id="error" role="alert" hidden></div>
+  </section>
 </header>
 
 <main>
@@ -43,27 +52,15 @@
     <p id="shared" role="status" hidden></p>
   </section>
 
-  <div class="columns">
-    <section>
-      <h2><label for="code">코드</label></h2>
-      <div id="editor">
-        <div class="page">
-          <pre id="paint" aria-hidden="true"></pre>
-          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
-        </div>
+  <section>
+    <h2><label for="code">코드</label></h2>
+    <div id="editor">
+      <div class="page">
+        <pre id="paint" aria-hidden="true"></pre>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
       </div>
-    </section>
-    <section>
-      <h2>출력</h2>
-      <pre id="output" tabindex="0"></pre>
-      <form id="ask" hidden>
-        <label for="line">!짜잇호! 정수나 문자 하나를 입력하세요</label>
-        <div class="row"><input id="line" autocomplete="off"><button class="primary">넣기</button></div>
-      </form>
-      <div id="error" role="alert" hidden></div>
-      <p id="status" role="status"></p>
-    </section>
-  </div>
+    </div>
+  </section>
 
   <section>
     <h2>명령어</h2>

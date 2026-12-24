@@ -4,6 +4,7 @@
   const SAVED = "hoitja-code";
   const OUTPUT_LIMIT = 20000; // 화면에 보여줄 출력의 최대 글자 수
   const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const narrow = matchMedia("(max-width: 700px)");
 
   // README의 도티 그림
   const FACE = ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"];
@@ -71,7 +72,9 @@
 
   function drawStack() {
     const stack = machine?.stack ?? [];
-    const room = matchMedia("(max-width: 700px)").matches ? 3 : 5; // 도티와 말풍선이 들어갈 자리를 남긴다
+    // 도티와 말풍선이 들어갈 자리를 남기고 쌓을 수 있는 블록 수
+    const small = narrow.matches;
+    const room = small ? 3 : Math.max(3, Math.floor(($("scene").clientHeight - 32 - 64 - 74) / 40));
     const shown = stack.length > room ? stack.slice(1 - room) : stack;
     $("blocks").replaceChildren(...shown.map((value) => {
       const block = document.createElement("div");
@@ -100,12 +103,12 @@
   }
 
   const STATUS = {
-    idle: () => "실행을 누르거나 한 걸음씩 따라가 보세요.",
+    idle: () => "",
     running: () => `실행 중 · ${machine.steps.toLocaleString()}걸음`,
     paused: () => `멈춤 · ${machine.steps.toLocaleString()}걸음`,
     input: () => "입력을 기다리는 중",
     done: () => `끝 · ${machine.steps.toLocaleString()}걸음`,
-    error: () => machine ? `오류로 멈춤 · ${machine.steps.toLocaleString()}걸음` : "실행하기 전에 오류를 찾았습니다.",
+    error: () => machine ? `오류 · ${machine.steps.toLocaleString()}걸음` : "실행 전 오류",
   };
 
   function draw() {
@@ -114,13 +117,16 @@
     const text = machine?.output ?? "";
     const output = $("output");
     output.textContent = text.length > OUTPUT_LIMIT ? `(앞부분 생략)\n${text.slice(-OUTPUT_LIMIT)}` : text;
-    output.scrollTop = output.scrollHeight;
+    output.classList.toggle("idle", mode === "idle");
+    output.classList.toggle("big", text !== "" && text.length <= 60 && text.trim().split("\n").length <= 3); // 짧은 결과는 크게
+    $("status").ariaLive = mode === "running" ? "off" : "polite";
     $("status").textContent = STATUS[mode]();
     $("run").textContent = mode === "running" ? "멈춤" : mode === "paused" ? "계속" : "실행";
     $("step").disabled = mode === "running" || mode === "input";
     $("run").disabled = mode === "input";
     $("back").disabled = mode === "running" || !machine?.history.length;
     $("ask").hidden = mode !== "input";
+    output.scrollTop = output.scrollHeight;
   }
 
   function reset() {
@@ -172,13 +178,23 @@
     return false;
   }
 
+  // 전광판이 화면을 벗어났을 때만 장면으로 올라간다.
+  function lookAtBoard() {
+    const { top, bottom } = $("board").getBoundingClientRect();
+    if (top >= 0 && bottom <= innerHeight) return;
+    $("scene").scrollIntoView({ behavior: still.matches ? "auto" : "smooth" });
+  }
+
   function show(before) {
     draw();
     if (mode === "error") return;
     const printed = machine.output.slice(before);
     say(mode === "input" ? "!짜잇호?" : printed.trim() ? printed.trim().slice(-40) : "");
     mark("now", mode === "done" ? -1 : machine.program[machine.pc].pos);
-    if (mode === "input") $("line").focus();
+    if (mode === "input") {
+      $("line").focus({ preventScroll: true });
+      lookAtBoard();
+    }
     if (!still.matches) {
       const hero = $("hero");
       hero.classList.remove("hop");
@@ -213,6 +229,7 @@
       draw();
       return;
     }
+    lookAtBoard();
     if (mode !== "paused" && !start()) return;
     resume = true;
     run();
@@ -381,7 +398,7 @@
     edited();
     $("editor").scrollTop = 0;
   };
-  matchMedia("(max-width: 700px)").onchange = drawStack;
+  addEventListener("resize", drawStack);
 
   $("bubble").insertAdjacentHTML("afterend", dotty(64));
   let saved = null;
