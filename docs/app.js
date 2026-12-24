@@ -1,0 +1,306 @@
+{
+  const { Machine, HoitjaError, ERRORS, CATCHPHRASE, tokenize, normalize, readValue, literal } = Hoitja;
+  const $ = (id) => document.getElementById(id);
+  const SAVED = "hoitja-code";
+  const OUTPUT_LIMIT = 20000; // 화면에 보여줄 출력의 최대 글자 수
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+  // README의 도티 그림
+  const FACE = ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"];
+  const COLORS = { B: "#8a5a2b", W: "#ffffff", K: "#2a1a0e", Y: "#ffcf5c", R: "#d9433a" };
+  const dotty = (size) =>
+    `<svg class="dotty" viewBox="0 0 8 8" width="${size}" height="${size}" aria-hidden="true">` +
+    FACE.flatMap((row, y) => [...row].map((c, x) =>
+      `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${COLORS[c]}"/>`)).join("") + "</svg>";
+
+  const COMMANDS = [
+    ["허잇짜", "이진수 1"], ["호잇자", "이진수 0"],
+    ["호잇짜!", "값을 꺼내 숫자로 출력"], ["입니다", "값을 꺼내 문자로 출력"],
+    ["호잇짜잇호", "맨 위 값을 꺼내지 않고 출력"], ["!짜잇호", "정수나 문자 하나 입력"],
+    ["뿅", "줄바꿈 출력"], ["폴짝", "공백 출력"],
+    ["개웃겨서", "맨 위 값 복제"], ["도티 낳음", "값을 꺼내 변수 도티에 저장"], ["도티", "변수 도티의 값 쌓기"],
+    [".", "덧셈"], ["?", "곱셈"], [";", "나눗셈 (몫)"], ["@", "나머지"], ["~", "부호 바꾸기"],
+    ["오늘할것은", "반복 시작"], ["원투데이하시나", "꺼낸 값이 0이 아니면 반복"],
+    ["#", "줄 끝까지 주석"],
+  ];
+  const STYLES = {
+    오늘할것은: "loop", 원투데이하시나: "loop", 낳음: "store", 개웃겨서: "store",
+    호잇짜잇호: "io", 뿅: "io", 폴짝: "io", 입니다: "io",
+  };
+
+  let machine = null;
+  let mode = "idle"; // idle, running, paused, input, done, error
+  let resume = false; // 입력을 받은 뒤 이어서 달릴지
+  let timer = 0;
+  let spans = new Map(); // 코드 위치 → 칠한 단어
+
+  const code = $("code");
+  const shorten = (value) => {
+    const text = String(value);
+    return text.length > 12 ? `${text.slice(0, 5)}…${text.slice(-4)}` : text;
+  };
+
+  function paint() {
+    spans = new Map();
+    $("paint").replaceChildren(...tokenize(code.value).map(({ kind, text, pos }) => {
+      if (kind === "space") return document.createTextNode(text);
+      const span = document.createElement("span");
+      span.textContent = text;
+      span.className = kind === "bang" ? "io" : kind === "word" ? STYLES[text] ?? "" : kind;
+      spans.set(pos, span);
+      return span;
+    }), "\n");
+  }
+
+  function mark(name, pos) {
+    for (const old of $("paint").querySelectorAll(".now, .bad")) old.classList.remove("now", "bad");
+    const span = spans.get(pos);
+    if (!span) return;
+    span.classList.add(name);
+    const box = $("editor"), top = span.offsetTop;
+    if (top < box.scrollTop || top + span.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTop = top - box.clientHeight / 2;
+    }
+  }
+
+  function say(text, bad = false) {
+    $("bubble").hidden = !text;
+    $("bubble").textContent = text;
+    $("bubble").classList.toggle("bad", bad);
+  }
+
+  function drawStack() {
+    const stack = machine?.stack ?? [];
+    const room = matchMedia("(max-width: 700px)").matches ? 3 : 5; // 도티와 말풍선이 들어갈 자리를 남긴다
+    const shown = stack.length > room ? stack.slice(1 - room) : stack;
+    $("blocks").replaceChildren(...shown.map((value) => {
+      const block = document.createElement("div");
+      block.textContent = shorten(value);
+      return block;
+    }).reverse());
+    if (shown.length < stack.length) {
+      const more = document.createElement("div");
+      more.className = "more";
+      more.textContent = `아래에 ${stack.length - shown.length}개`;
+      $("blocks").append(more);
+    }
+    $("pile").setAttribute("aria-label", `스택 ${stack.length}개, 맨 위 ${stack.length ? shorten(stack.at(-1)) : "없음"}`);
+  }
+
+  function drawBabies() {
+    const all = [...(machine?.variables ?? [])];
+    $("babies").replaceChildren(...all.slice(0, 9).map(([name, value]) => {
+      const baby = document.createElement("figure");
+      baby.innerHTML = `<span></span><span></span>${dotty(32)}`;
+      baby.children[0].textContent = name;
+      baby.children[1].textContent = shorten(value);
+      return baby;
+    }));
+    if (all.length > 9) $("babies").append(`+${all.length - 9}`);
+  }
+
+  const STATUS = {
+    idle: () => "실행을 누르거나 한 걸음씩 따라가 보세요.",
+    running: () => `실행 중 · ${machine.steps.toLocaleString()}걸음`,
+    paused: () => `멈춤 · ${machine.steps.toLocaleString()}걸음`,
+    input: () => "입력을 기다리는 중",
+    done: () => `끝 · ${machine.steps.toLocaleString()}걸음`,
+    error: () => machine ? `오류로 멈춤 · ${machine.steps.toLocaleString()}걸음` : "실행하기 전에 오류를 찾았습니다.",
+  };
+
+  function draw() {
+    drawStack();
+    drawBabies();
+    const text = machine?.output ?? "";
+    const output = $("output");
+    output.textContent = text.length > OUTPUT_LIMIT ? `(앞부분 생략)\n${text.slice(-OUTPUT_LIMIT)}` : text;
+    output.scrollTop = output.scrollHeight;
+    $("status").textContent = STATUS[mode]();
+    $("run").textContent = mode === "running" ? "멈춤" : mode === "paused" ? "계속" : "실행";
+    $("step").disabled = mode === "running" || mode === "input";
+    $("run").disabled = mode === "input";
+    $("ask").hidden = mode !== "input";
+  }
+
+  function reset() {
+    clearTimeout(timer);
+    cancelAnimationFrame(timer);
+    machine = null;
+    mode = "idle";
+    $("error").hidden = true;
+    mark("now", -1);
+    say("호잇짜!");
+    draw();
+  }
+
+  function start() {
+    reset();
+    const source = normalize(code.value);
+    if (source !== code.value) {
+      code.value = source;
+      paint();
+    }
+    try {
+      machine = new Machine(source);
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    }
+  }
+
+  function fail(error) {
+    if (!(error instanceof HoitjaError)) throw error;
+    mode = "error";
+    $("error").textContent = `${ERRORS[error.kind]}: ${error.detail} (${error.where(code.value)})`;
+    $("error").hidden = false;
+    say(CATCHPHRASE, true);
+    draw();
+    mark("bad", error.pos);
+  }
+
+  // 명령 하나를 실행하고, 계속할 수 있으면 true
+  function advance() {
+    try {
+      const status = machine.step();
+      if (status === "ok") return true;
+      mode = status;
+    } catch (error) {
+      fail(error);
+    }
+    return false;
+  }
+
+  function show(before) {
+    draw();
+    if (mode === "error") return;
+    const printed = machine.output.slice(before);
+    say(mode === "input" ? "!짜잇호?" : printed.trim() ? printed.trim().slice(-40) : "");
+    mark("now", mode === "done" ? -1 : machine.program[machine.pc].pos);
+    if (mode === "input") $("line").focus();
+    if (!still.matches) {
+      const hero = $("hero");
+      hero.classList.remove("hop");
+      void hero.offsetWidth; // 애니메이션을 처음부터 다시
+      hero.classList.add("hop");
+    }
+  }
+
+  function run() {
+    mode = "running";
+    const delay = Number($("speed").value);
+    const before = machine.output.length;
+    if (delay) {
+      advance();
+    } else {
+      // 화면이 멈추지 않게 한 번에 12ms씩만 달린다.
+      for (const end = performance.now() + 12; performance.now() < end;) {
+        let going = true;
+        for (let i = 0; i < 200 && going; i++) going = advance();
+        if (!going) break;
+      }
+    }
+    show(before);
+    if (mode === "running") timer = delay ? setTimeout(run, delay) : requestAnimationFrame(run);
+  }
+
+  $("run").onclick = () => {
+    if (mode === "running") {
+      clearTimeout(timer);
+      cancelAnimationFrame(timer);
+      mode = "paused";
+      draw();
+      return;
+    }
+    if (mode !== "paused" && !start()) return;
+    resume = true;
+    run();
+  };
+
+  $("step").onclick = () => {
+    if (mode !== "paused" && !start()) return;
+    resume = false;
+    mode = "paused";
+    const before = machine.output.length;
+    advance();
+    show(before);
+  };
+
+  $("reset").onclick = reset;
+
+  $("ask").onsubmit = (event) => {
+    event.preventDefault();
+    machine.supply($("line").value);
+    $("line").value = "";
+    if (resume) return run();
+    mode = "paused";
+    const before = machine.output.length;
+    advance();
+    show(before);
+  };
+
+  function edited() {
+    try { localStorage.setItem(SAVED, code.value); } catch { /* 저장할 수 없으면 그냥 둔다 */ }
+    paint();
+    if (mode !== "idle") reset();
+  }
+  code.oninput = edited;
+
+  function insert(text) {
+    const { selectionStart: from, selectionEnd: to, value } = code;
+    const joins = /[\p{L}\p{N}_!]/u;
+    const bits = /(허잇짜|호잇자)$/.test(value.slice(0, from)) && /^(허잇짜|호잇자)$/.test(text);
+    if (!bits && joins.test(value[from - 1] ?? "") && joins.test(text[0])) text = ` ${text}`;
+    if (joins.test(value[to] ?? "") && joins.test(text.at(-1))) text += " ";
+    // execCommand는 실행 취소 기록을 남긴다. 터치 기기에서는 키보드가 뜨지 않게 포커스를 주지 않는다.
+    if (!matchMedia("(pointer: coarse)").matches) {
+      code.focus();
+      if (document.execCommand("insertText", false, text)) return;
+    }
+    code.setRangeText(text, from, to, "end");
+    edited();
+  }
+
+  $("commands").replaceChildren(...COMMANDS.map(([word, meaning]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = "<b></b><span></span>";
+    button.children[0].textContent = word;
+    button.children[1].textContent = meaning;
+    button.onclick = () => insert(word);
+    return button;
+  }));
+
+  function convert() {
+    const value = readValue($("value").value);
+    const fits = value !== null && $("value").value.length <= 40;
+    $("literal").textContent = fits ? literal(value) : "정수나 문자 하나를 써주세요.";
+    $("number").querySelector("button").disabled = !fits;
+    return fits ? literal(value) : null;
+  }
+  $("value").oninput = convert;
+  $("number").onsubmit = (event) => {
+    event.preventDefault();
+    const text = convert();
+    if (text) insert(text);
+  };
+
+  $("example").replaceChildren(new Option("고르기", ""), ...EXAMPLES.map(({ name }, i) => new Option(name, i)));
+  $("example").onchange = ({ target }) => {
+    if (target.value === "") return;
+    code.value = EXAMPLES[target.value].code;
+    target.value = "";
+    reset();
+    edited();
+    $("editor").scrollTop = 0;
+  };
+  matchMedia("(max-width: 700px)").onchange = drawStack;
+
+  $("bubble").insertAdjacentHTML("afterend", dotty(64));
+  let saved = null;
+  try { saved = localStorage.getItem(SAVED); } catch { /* 저장소를 쓸 수 없는 환경 */ }
+  code.value = saved?.trim() ? saved : EXAMPLES[0].code;
+  paint();
+  convert();
+  reset();
+}
