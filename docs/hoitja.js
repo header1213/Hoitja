@@ -12,7 +12,7 @@ const Hoitja = (() => {
   const NEWLINE = "뿅", SPACE = "폴짝", CHAR = "입니다";
   const KEYWORDS = new Set([START, END, STORE, DUP, PEEK, NEWLINE, SPACE, CHAR]);
   const OPERATORS = new Set([".", "?", ";", "@", "~"]);
-  const MAX_STACK = 100000, MAX_VALUE = 1n << 40000n;
+  const MAX_STACK = 100000, MAX_HISTORY = 10000, MAX_VALUE = 1n << 40000n;
 
   const W = "[\\p{L}\\p{N}_]";
   const TOKEN = new RegExp(
@@ -91,6 +91,12 @@ const Hoitja = (() => {
     return bits.replaceAll("1", ONE).replaceAll("0", ZERO) + (value < 0n ? "~" : "");
   }
 
+  // 문장을 출력하는 코드. 글자마다 한 줄씩 쓴다.
+  function printer(text) {
+    return [...normalize(text)].map((c) =>
+      c === " " ? "폴짝" : `${literal(BigInt(c.codePointAt(0)))} ${CHAR}  # ${c}`).join("\n") + "\n";
+  }
+
   class Machine {
     constructor(source) {
       this.source = normalize(source);
@@ -101,6 +107,7 @@ const Hoitja = (() => {
       this.pc = 0;
       this.steps = 0;
       this.line = null; // supply()로 받은 입력
+      this.history = []; // back()에 쓸 기록
     }
 
     supply(line) { this.line = line; }
@@ -108,8 +115,46 @@ const Hoitja = (() => {
     get done() { return this.pc >= this.program.length; }
 
     // 명령 하나를 실행한다. 입력이 필요하면 아무것도 하지 않고 "input"을 돌려준다.
+    // 오류가 나면 그 명령을 실행하기 직전 상태로 남는다.
     step() {
       if (this.done) return "done";
+      const { op, arg } = this.program[this.pc];
+      if (op === READ && this.line === null) return "input";
+      // 명령 하나는 맨 위 두 값과 변수 하나만 바꾸므로 그만큼만 기록한다.
+      const { stack, variables, pc, output } = this;
+      const kept = Math.max(0, stack.length - 2);
+      this.history.push({
+        pc, output: output.length, kept, top: stack.slice(kept),
+        name: op === STORE ? arg : null, old: variables.get(arg),
+      });
+      if (this.history.length > 2 * MAX_HISTORY) this.history.splice(0, MAX_HISTORY);
+      this.steps++;
+      try {
+        this.execute();
+      } catch (error) {
+        this.back();
+        throw error;
+      }
+      return this.done ? "done" : "ok";
+    }
+
+    // 마지막 명령을 되돌린다. 기록이 없으면 false.
+    back() {
+      const last = this.history.pop();
+      if (!last) return false;
+      this.stack.length = last.kept;
+      this.stack.push(...last.top);
+      if (last.name !== null) {
+        if (last.old === undefined) this.variables.delete(last.name);
+        else this.variables.set(last.name, last.old);
+      }
+      this.output = this.output.slice(0, last.output);
+      this.pc = last.pc;
+      this.steps--;
+      return true;
+    }
+
+    execute() {
       const { op, arg, pos } = this.program[this.pc];
       const { stack, variables } = this;
       const fail = (kind, detail) => { throw new HoitjaError(kind, detail, pos); };
@@ -121,7 +166,6 @@ const Hoitja = (() => {
         if (value > MAX_VALUE || value < -MAX_VALUE) fail("limit", "값이 너무 큽니다");
         stack.push(value);
       };
-      if (op === READ && this.line === null) return "input";
 
       let next = this.pc + 1;
       if (op === "push") {
@@ -173,12 +217,10 @@ const Hoitja = (() => {
         if (stack.pop() !== 0n) next = arg;
       }
       this.pc = next;
-      this.steps++;
-      return this.done ? "done" : "ok";
     }
   }
 
-  return { CATCHPHRASE, ERRORS, HoitjaError, Machine, normalize, tokenize, readValue, literal };
+  return { CATCHPHRASE, ERRORS, HoitjaError, Machine, normalize, tokenize, readValue, literal, printer };
 })();
 
 if (typeof module !== "undefined") module.exports = Hoitja;

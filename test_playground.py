@@ -89,6 +89,41 @@ class PlaygroundTest(unittest.TestCase):
             self.assertEqual(actual, expected, case)
         self.assertEqual(kinds, {"ok", *hoitja.ERRORS})
 
+    def test_step_back(self):
+        """끝까지(또는 오류까지) 간 뒤 한 걸음씩 되돌리면 지나온 상태가 그대로 나온다."""
+        rng = random.Random(1213)
+        cases = [{"source": "허잇짜 허잇짜호잇자 " + random_program(rng), "lines": LINES[:4]} for _ in range(500)]
+        mismatches = self.node(r"""
+            const Hoitja = require("./docs/hoitja.js");
+            const state = (m) => [m.pc, m.steps, m.output, m.stack.map(String), [...m.variables].map(String)].join("|");
+            const bad = [];
+            for (const { source, lines } of JSON.parse(require("fs").readFileSync(0, "utf8"))) {
+              let machine;
+              try { machine = new Hoitja.Machine(source); } catch { continue; }
+              const seen = [state(machine)];
+              try {
+                for (let status = "ok"; status !== "done";) {
+                  status = machine.step();
+                  if (status !== "input") seen.push(state(machine));
+                  else if (lines.length) machine.supply(lines.shift());
+                  else break;
+                }
+              } catch (error) { if (!(error instanceof Hoitja.HoitjaError)) throw error; }
+              do { if (seen.pop() !== state(machine)) { bad.push(source); break; } } while (machine.back());
+              if (seen.length) bad.push(source);
+            }
+            console.log(JSON.stringify(bad));
+        """, cases)
+        self.assertEqual(mismatches, [])
+
+    def test_printer(self):
+        for text in ("안녕 도티", "# 🟨!", "7"):
+            code = self.node('const H = require("./docs/hoitja.js");'
+                             f"console.log(JSON.stringify(H.printer({json.dumps(text)})))")
+            out = io.StringIO()
+            hoitja.run(code, io.StringIO(), out)
+            self.assertEqual(out.getvalue(), text)
+
     def test_examples_match_files(self):
         examples = self.node('console.log(JSON.stringify(require("./docs/examples.js")))')
         files = {path.name: path.read_text(encoding="utf-8")

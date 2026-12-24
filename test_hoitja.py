@@ -127,6 +127,18 @@ class RuleTest(unittest.TestCase):
         for a, b, expected in ((12, 18, 6), (18, 12, 6), (7, 5, 1), (9, 9, 9)):
             self.assertEqual(execute(source, (), f"{a}\n{b}\n")[0], f"{expected}\n")
 
+    def test_examples(self):
+        def example(name, text=""):
+            return execute((ROOT / f"examples/{name}.hoitja").read_text(encoding="utf-8"), (), text)[:2]
+
+        numbers = [1, 1]
+        while len(numbers) < 20:
+            numbers.append(sum(numbers[-2:]))
+        self.assertEqual(example("fibonacci"), (" ".join(map(str, numbers)) + " \n", []))
+        self.assertEqual(example("factorial", "1\n"), ("1\n", []))
+        self.assertEqual(example("factorial", "10\n"), ("3628800\n", []))
+        self.assertEqual(example("stairs", "3\n"), ("🟨\n🟨🟨\n🟨🟨🟨\n", []))
+
     def assert_error(self, kind, source, stack=(), text=""):
         with self.subTest(source=source), self.assertRaises(hoitja.HoitjaError) as caught:
             execute(source, stack, text)

@@ -1,5 +1,5 @@
 {
-  const { Machine, HoitjaError, ERRORS, CATCHPHRASE, tokenize, normalize, readValue, literal } = Hoitja;
+  const { Machine, HoitjaError, ERRORS, CATCHPHRASE, tokenize, normalize, readValue, literal, printer } = Hoitja;
   const $ = (id) => document.getElementById(id);
   const SAVED = "hoitja-code";
   const OUTPUT_LIMIT = 20000; // 화면에 보여줄 출력의 최대 글자 수
@@ -119,6 +119,7 @@
     $("run").textContent = mode === "running" ? "멈춤" : mode === "paused" ? "계속" : "실행";
     $("step").disabled = mode === "running" || mode === "input";
     $("run").disabled = mode === "input";
+    $("back").disabled = mode === "running" || !machine?.history.length;
     $("ask").hidden = mode !== "input";
   }
 
@@ -226,7 +227,23 @@
     show(before);
   };
 
+  $("back").onclick = () => {
+    machine.back();
+    mode = "paused";
+    $("error").hidden = true;
+    say("");
+    draw();
+    mark("now", machine.program[machine.pc].pos);
+  };
+
   $("reset").onclick = reset;
+
+  addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !$("run").disabled) {
+      event.preventDefault();
+      $("run").click();
+    }
+  });
 
   $("ask").onsubmit = (event) => {
     event.preventDefault();
@@ -241,10 +258,17 @@
 
   function edited() {
     try { localStorage.setItem(SAVED, code.value); } catch { /* 저장할 수 없으면 그냥 둔다 */ }
+    notice("");
+    if (location.hash) history.replaceState(null, "", location.pathname);
     paint();
     if (mode !== "idle") reset();
   }
   code.oninput = edited;
+
+  function insertLines(text) {
+    const before = code.value.slice(0, code.selectionStart);
+    insert((before && !before.endsWith("\n") ? "\n" : "") + text);
+  }
 
   function insert(text) {
     const { selectionStart: from, selectionEnd: to, value } = code;
@@ -285,6 +309,69 @@
     if (text) insert(text);
   };
 
+  $("text").oninput = () => {
+    const text = $("text").value;
+    $("printer").textContent = text ? printer(text) : "";
+    $("sentence").querySelector("button").disabled = !text;
+  };
+  $("sentence").onsubmit = (event) => {
+    event.preventDefault();
+    if ($("text").value) insertLines(printer($("text").value));
+  };
+
+  // 공유 링크: 코드를 압축해 주소의 # 뒤에 넣는다. 서버에는 아무것도 보내지 않는다.
+  const SHARE = "#code=";
+  const SHARE_LIMIT = 200000; // 압축을 푼 코드의 최대 바이트 수
+
+  async function pack(text) {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
+      .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  }
+
+  async function unpack(text) {
+    const bytes = Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const parts = [];
+    let size = 0;
+    for (let chunk; !(chunk = await reader.read()).done;) {
+      size += chunk.value.length;
+      if (size > SHARE_LIMIT) throw new Error("공유된 코드가 너무 깁니다");
+      parts.push(chunk.value);
+    }
+    return new Blob(parts).text();
+  }
+
+  function notice(text) {
+    $("shared").textContent = text;
+    $("shared").hidden = !text;
+  }
+
+  $("share").onclick = async () => {
+    const link = document.querySelector("link[rel=canonical]").href + SHARE + await pack(code.value);
+    try {
+      await navigator.clipboard.writeText(link);
+      notice("링크를 복사했습니다.");
+    } catch {
+      notice(link); // 복사가 막힌 브라우저에서는 직접 복사하도록 보여준다.
+    }
+  };
+
+  async function openShared() {
+    if (!location.hash.startsWith(SHARE)) return;
+    try {
+      const text = await unpack(location.hash.slice(SHARE.length));
+      code.value = text;
+      paint();
+      reset();
+      notice("공유받은 코드를 열었습니다. 고치기 전까지 쓰던 코드는 그대로 저장돼 있습니다.");
+    } catch {
+      notice("링크의 코드를 읽을 수 없습니다.");
+    }
+  }
+  addEventListener("hashchange", openShared);
+
   $("example").replaceChildren(new Option("고르기", ""), ...EXAMPLES.map(({ name }, i) => new Option(name, i)));
   $("example").onchange = ({ target }) => {
     if (target.value === "") return;
@@ -302,5 +389,7 @@
   code.value = saved?.trim() ? saved : EXAMPLES[0].code;
   paint();
   convert();
+  $("text").oninput();
   reset();
+  openShared();
 }
