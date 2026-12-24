@@ -66,7 +66,7 @@ class ReadmeTest(unittest.TestCase):
 
     def test_gugudan(self):
         expected = "".join(
-            "".join(f"{i}{j}{i * j}\n" for j in range(1, 10)) + "\n" for i in range(1, 10))
+            "".join(f"{i} {j} {i * j}\n" for j in range(1, 10)) + "\n" for i in range(1, 10))
         code = re.search(r"```python\n(# 구구단\n.*?)```", README, re.S)[1]
         example = (ROOT / "examples/gugudan.hoitja").read_text(encoding="utf-8")
         for source in (code, example):
@@ -88,6 +88,18 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(execute("호잇짜!!짜잇호", [7], "3\n")[:2], ("7", [3]))
         for source in ("도티호잇짜!", "!짜잇호도티", "뿅!", "호잇짜 !"):
             self.assert_error("symbol", source, [1])
+
+    def test_character_output(self):
+        for char in "A\n가🟨":
+            self.assertEqual(execute("입니다", [ord(char)])[:2], (char, []))
+        for value in (-1, 0xD800, 0x110000):
+            self.assert_error("char", "입니다", [value])
+
+    def test_input_is_always_an_integer(self):
+        for text, value in (("A", 65), ("가", 0xAC00), (unicodedata.normalize("NFD", "가"), 0xAC00),
+                            (" ", 32), ("-", 45), (" a ", 97), ("7", 7), (" -12 ", -12)):
+            with self.subTest(text=text):
+                self.assertEqual(execute("!짜잇호", (), text + "\n")[1], [value])
 
     def test_comment(self):
         self.assertEqual(execute("허잇짜# 호잇짜! ?;\n허잇짜 # 끝")[1], [1, 1])
@@ -124,14 +136,14 @@ class RuleTest(unittest.TestCase):
     def test_errors(self):
         for source in ("도티", "호잇짜", "허잇자"):
             self.assert_error("undefined", source)
-        for source in ("호잇짜!", "호잇짜잇호", "개웃겨서", "도티 낳음", "~",
+        for source in ("호잇짜!", "호잇짜잇호", "입니다", "개웃겨서", "도티 낳음", "~",
                        "오늘할것은 원투데이하시나"):
             self.assert_error("stack", source)
         for source in ".?;@":
             self.assert_error("stack", source, [1])
         for source in ";@":
             self.assert_error("zero", source, [1, 0])
-        for source in ("낳음", "허잇짜 낳음", "뿅 낳음", "도티~낳음", "도티 낳음 낳음"):
+        for source in ("낳음", "허잇짜 낳음", "뿅 낳음", "입니다 낳음", "도티~낳음", "도티 낳음 낳음"):
             self.assert_error("name", source, [1, 2])
         for source in ("오늘할것은", "원투데이하시나", "원투데이하시나 오늘할것은"):
             self.assert_error("loop", source, [0])
@@ -162,6 +174,15 @@ class CliTest(unittest.TestCase):
             path = Path(folder) / "오류.hoitja"
             path.write_text("뿅\n도티", encoding="utf-8")
             self.assertIn(f"'도티' ({path}:2:1)\n", cli(str(path)).stderr)
+
+    def test_hello(self):
+        self.assertEqual(cli(str(ROOT / "examples/hello.hoitja")).stdout, "Hello, World!\n")
+
+    def test_invalid_utf8_input(self):
+        result = subprocess.run([sys.executable, str(ROOT / "hoitja.py"), "-c", "!짜잇호"],
+                                input=b"\xff\n", capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("입력 오류", result.stderr.decode("utf-8"))
 
     def test_huge_numbers(self):
         # 2를 14번 제곱하면 4933자리

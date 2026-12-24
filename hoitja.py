@@ -20,14 +20,16 @@ ERRORS = {
     "stack": "빈 스택 오류",
     "zero": "0 나눗셈 오류",
     "input": "입력 오류",
+    "char": "문자 오류",
 }
 
 ONE, ZERO = "허잇짜", "호잇자"
 LOOP_START, LOOP_END = "오늘할것은", "원투데이하시나"
 PRINT, READ, PEEK = "호잇짜!", "!짜잇호", "호잇짜잇호"
-DUP, STORE, NEWLINE = "개웃겨서", "낳음", "뿅"
+DUP, STORE = "개웃겨서", "낳음"
+NEWLINE, SPACE, CHAR = "뿅", "폴짝", "입니다"
 
-KEYWORDS = {LOOP_START, LOOP_END, PEEK, DUP, STORE, NEWLINE}
+KEYWORDS = {LOOP_START, LOOP_END, PEEK, DUP, STORE, NEWLINE, SPACE, CHAR}
 OPERATORS = set(".?;@~")
 
 # 단어는 공백과 기호로만 나뉜다. !가 붙는 두 명령어는 단어 전체가 일치해야 한다.
@@ -118,6 +120,20 @@ def divide(a, b):
     return (a - remainder) // b, remainder
 
 
+def read_value(line):
+    """입력 한 줄을 정수로 바꾼다. 정수가 아닌 문자 하나는 문자 번호로, 그 외에는 None."""
+    text = normalize(line.rstrip("\r\n"))
+    if re.fullmatch(r"[+-]?[0-9]+", text.strip()):
+        return int(text)
+    if len(text) != 1:  # 공백 한 칸은 그 자체로 문자다.
+        text = text.strip()
+    return ord(text) if len(text) == 1 and is_char(ord(text)) else None
+
+
+def is_char(number):
+    return 0 <= number <= 0x10FFFF and not 0xD800 <= number <= 0xDFFF
+
+
 def run(source, stdin=None, stdout=None, stack=None):
     """코드를 실행하고 (스택, 변수)를 돌려준다."""
     stdin = sys.stdin if stdin is None else stdin
@@ -166,17 +182,29 @@ def run(source, stdin=None, stdout=None, stack=None):
             stdout.write(str(stack[-1]))
         elif op == NEWLINE:
             stdout.write("\n")
+        elif op == SPACE:
+            stdout.write(" ")
+        elif op == CHAR:
+            need(1)
+            if not is_char(stack[-1]):
+                raise HoitjaError("char", f"문자로 바꿀 수 없는 값입니다: {stack[-1]}", pos)
+            stdout.write(chr(stack.pop()))
         elif op == DUP:
             need(1)
             stack.append(stack[-1])
         elif op == READ:
             stdout.flush()
-            line = stdin.readline()
+            try:
+                line = stdin.readline()
+            except UnicodeDecodeError:
+                raise HoitjaError("input", "UTF-8로 읽을 수 없는 입력입니다", pos) from None
             if not line:
                 raise HoitjaError("input", "더 이상 입력이 없습니다", pos)
-            if not re.fullmatch(r"[+-]?[0-9]+", line.strip()):
-                raise HoitjaError("input", f"정수가 아닙니다: '{line.strip()}'", pos)
-            stack.append(int(line))
+            value = read_value(line)
+            if value is None:
+                raise HoitjaError(
+                    "input", f"정수나 문자 하나가 아닙니다: '{line.strip()}'", pos)
+            stack.append(value)
         elif op == LOOP_END:
             need(1)
             if stack.pop() != 0:
@@ -194,6 +222,9 @@ def main(argv=None):
     # 파이썬 3.11+의 정수 문자열 길이 제한(4300자리)을 푼다.
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)
+    # 윈도우에서 파이프로 연결해도 한글과 이모지가 깨지지 않게 한다.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
 
     source, filename = args.code, None
     if source is None:
