@@ -2,6 +2,7 @@ import io
 import re
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
@@ -72,8 +73,8 @@ class ReadmeTest(unittest.TestCase):
             self.assertEqual(execute(source)[:2], (expected, []))
 
     def test_error_table(self):
-        for name, phrase in hoitja.ERRORS.values():
-            self.assertRegex(README, rf"\| {name} \|.*\| {re.escape(phrase)} \|")
+        for name in hoitja.ERRORS.values():
+            self.assertIn(f"\n| {name} | ", README)
 
 
 class RuleTest(unittest.TestCase):
@@ -153,10 +154,14 @@ class CliTest(unittest.TestCase):
     def test_error_report(self):
         result = cli("-c", "허잇짜 호잇짜!\n뿅 띠또")
         self.assertEqual((result.returncode, result.stdout), (1, "1\n"))
-        self.assertEqual(result.stderr, "\n".join([
-            "", "도티: 개웃긴데 아직 안 낳음!",
-            "변수 오류: 지정되지 않은 변수입니다: '띠또' (<코드> 2번째 줄 3번째 글자)",
-            "    뿅 띠또", "       ^", ""]))
+        example = re.search(r"```\n(도티: .*?)```", README, re.S)[1]
+        self.assertEqual(result.stderr, "\n" + example)
+
+    def test_error_report_names_the_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "오류.hoitja"
+            path.write_text("뿅\n도티", encoding="utf-8")
+            self.assertIn(f"'도티' ({path}:2:1)\n", cli(str(path)).stderr)
 
     def test_huge_numbers(self):
         # 2를 14번 제곱하면 4933자리

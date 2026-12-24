@@ -11,15 +11,15 @@ import re
 import sys
 import unicodedata
 
-# 오류 종류: (이름, 도티의 한마디). 대사를 바꾸고 싶으면 여기만 고치면 된다.
+CATCHPHRASE = "왜 나를 낳아..?"
 ERRORS = {
-    "symbol": ("문법 오류", "저기 칠각별 지나간다!! 숨어숨어!"),
-    "name": ("낳음 오류", "왜 나를 낳아..?"),
-    "loop": ("반복문 오류", "길은 결국 한 곳으로 통하게 돼 있다."),
-    "undefined": ("변수 오류", "개웃긴데 아직 안 낳음!"),
-    "stack": ("빈 스택 오류", "호잇짜...? 여기 숨은 블록이 없는데요?"),
-    "zero": ("0 나눗셈 오류", "0으로 나누기를 원투데이하시나!"),
-    "input": ("입력 오류", "아 잠뜰아 여기로 오지 마!"),
+    "symbol": "문법 오류",
+    "name": "낳음 오류",
+    "loop": "반복문 오류",
+    "undefined": "변수 오류",
+    "stack": "빈 스택 오류",
+    "zero": "0 나눗셈 오류",
+    "input": "입력 오류",
 }
 
 ONE, ZERO = "허잇짜", "호잇자"
@@ -42,15 +42,11 @@ TOKEN = re.compile(
 
 
 class HoitjaError(Exception):
-    def __init__(self, kind, detail, pos=None):
+    def __init__(self, kind, detail, pos):
         super().__init__(detail)
         self.kind, self.detail, self.pos = kind, detail, pos
 
-    def format(self, source, filename):
-        name, phrase = ERRORS[self.kind]
-        lines = [f"도티: {phrase}"]
-        if self.pos is None:
-            return "\n".join(lines + [f"{name}: {self.detail}"])
+    def format(self, source, filename=None):
         source = normalize(source)
         start = source.rfind("\n", 0, self.pos) + 1
         line = source[start:].split("\n", 1)[0].rstrip("\r")
@@ -62,8 +58,15 @@ class HoitjaError(Exception):
             else " "
             for c in line[:col]
         )
-        lines.append(f"{name}: {self.detail} ({filename} {row}번째 줄 {col + 1}번째 글자)")
-        return "\n".join(lines + [f"    {line}", f"    {pad}^"])
+        where = f"{row}:{col + 1}"
+        if filename:
+            where = f"{filename}:{where}"
+        return "\n".join([
+            f"도티: {CATCHPHRASE}",
+            f"{ERRORS[self.kind]}: {self.detail} ({where})",
+            f"    {line}",
+            f"    {pad}^",
+        ])
 
 
 def normalize(source):
@@ -192,7 +195,7 @@ def main(argv=None):
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)
 
-    source, filename = args.code, "<코드>"
+    source, filename = args.code, None
     if source is None:
         filename = args.file
         try:
