@@ -48,7 +48,7 @@ class ReadmeTest(unittest.TestCase):
         blocks = re.findall(r"```python\n(.*?)```", README, re.S)
         self.assertGreater(len(blocks), 8)
         for block in blocks:
-            if block.startswith("# 구구단"):
+            if block.startswith("구구단"):
                 continue
             stack = []
             for code, notes in readme_steps(block):
@@ -67,7 +67,7 @@ class ReadmeTest(unittest.TestCase):
     def test_gugudan(self):
         expected = "".join(
             "".join(f"{i} {j} {i * j}\n" for j in range(1, 10)) + "\n" for i in range(1, 10))
-        code = re.search(r"```python\n(# 구구단\n.*?)```", README, re.S)[1]
+        code = re.search(r"```python\n(구구단\n.*?)```", README, re.S)[1]
         example = (ROOT / "examples/gugudan.hoitja").read_text(encoding="utf-8")
         for source in (code, example):
             self.assertEqual(execute(source)[:2], (expected, []))
@@ -86,8 +86,8 @@ class RuleTest(unittest.TestCase):
 
     def test_bang_commands(self):
         self.assertEqual(execute("호잇짜!!짜잇호", [7], "3\n")[:2], ("7", [3]))
-        for source in ("도티호잇짜!", "!짜잇호도티", "뿅!", "호잇짜 !"):
-            self.assert_error("symbol", source, [1])
+        for source in ("도티호잇짜!", "!짜잇호도티", "호잇짜 !", "! 짜잇호", "도티지나간다!"):
+            self.assertEqual(execute(source, [1])[:2], ("", [1]), source)
 
     def test_character_output(self):
         for char in "A\n가🟨":
@@ -101,8 +101,27 @@ class RuleTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(execute("!짜잇호", (), text + "\n")[1], [value])
 
-    def test_comment(self):
-        self.assertEqual(execute("허잇짜# 호잇짜! ?;\n허잇짜 # 끝")[1], [1, 1])
+    def test_unknown_text_is_ignored(self):
+        for source in ("도티", "호잇짜", "허잇자", "+ - , ! # 🟨", "# 이것은, 설명 (입력)!"):
+            self.assertEqual(execute(source, [3, 4])[:2], ("", [3, 4]), source)
+        self.assertEqual(execute("# 호잇짜! 호잇짜!", [3, 4])[0], "43")
+        # 모르는 기호는 없는 것과 같고, 이름은 지정된 뒤부터 값을 쌓는다.
+        self.assertEqual(execute("도티 도티, 낳음 도티", [7]), ("", [7], {"도티": 7}))
+        self.assertEqual(execute("3도티 낳음", [7])[2], {"3도티": 7})
+
+    def test_condition(self):
+        source = "저기 {} 지나간다! 허잇짜 숨어숨어! 허잇짜호잇자"
+        self.assertEqual(execute(source.format("호잇자"))[1], [1, 2])
+        for value in ("허잇짜", "허잇짜~"):
+            self.assertEqual(execute(source.format(value))[1], [2])
+        self.assertEqual(execute("저기 지나간다!! 뿅 숨어숨어!!", [0])[0], "\n")
+        nested = "저기 도티 지나간다! 저기 잠뜰 지나간다! 허잇짜 숨어숨어! 허잇짜호잇자 숨어숨어!"
+        for a, b, expected in ((0, 0, [1, 2]), (0, 5, [2]), (5, 0, []), (5, 5, [])):
+            self.assertEqual(execute("잠뜰 낳음 도티 낳음 " + nested, [a, b])[1], expected)
+        # 반복문 안의 조건문, 조건문 안의 반복문
+        loop = "오늘할것은 저기 개웃겨서 허잇짜~. 지나간다! 뿅 숨어숨어! 허잇짜~. 개웃겨서 원투데이하시나"
+        self.assertEqual(execute(loop, [3])[:2], ("\n", [0]))
+        self.assertEqual(execute(f"저기 지나간다! {loop} 숨어숨어!", [3, 1])[:2], ("", [3]))
 
     def test_decomposed_hangul(self):
         source = unicodedata.normalize("NFD", "허잇짜 도티 낳음 도티 호잇짜!")
@@ -146,21 +165,22 @@ class RuleTest(unittest.TestCase):
         return caught.exception
 
     def test_errors(self):
-        for source in ("도티", "호잇짜", "허잇자"):
-            self.assert_error("undefined", source)
         for source in ("호잇짜!", "호잇짜잇호", "입니다", "개웃겨서", "도티 낳음", "~",
-                       "오늘할것은 원투데이하시나"):
+                       "오늘할것은 원투데이하시나",
+                       "저기 지나간다! 숨어숨어!"):
             self.assert_error("stack", source)
         for source in ".?;@":
             self.assert_error("stack", source, [1])
         for source in ";@":
             self.assert_error("zero", source, [1, 0])
-        for source in ("낳음", "허잇짜 낳음", "뿅 낳음", "입니다 낳음", "도티~낳음", "도티 낳음 낳음"):
+        for source in ("낳음", "허잇짜 낳음", "뿅 낳음", "입니다 낳음", "도티~낳음", "도티 낳음 낳음", "저기 낳음", "도티 저기 낳음"):
             self.assert_error("name", source, [1, 2])
-        for source in ("오늘할것은", "원투데이하시나", "원투데이하시나 오늘할것은"):
-            self.assert_error("loop", source, [0])
-        for source in ("+", "도티,", "1", "3도티 낳음"):
-            self.assert_error("symbol", source, [1])
+        for source in ("오늘할것은", "원투데이하시나", "원투데이하시나 오늘할것은",
+                       "저기", "지나간다!", "숨어숨어!", "저기 지나간다!", "저기 숨어숨어!",
+                       "오늘할것은 저기 원투데이하시나 지나간다! 숨어숨어!",
+                       "저기 오늘할것은 지나간다! 원투데이하시나 숨어숨어!",
+                       "저기 지나간다! 오늘할것은 숨어숨어! 원투데이하시나"):
+            self.assert_error("pair", source, [0])
         for text in ("", "\n", "도티\n", "1.5\n", "1 2\n"):
             self.assert_error("input", "!짜잇호", (), text)
 
@@ -176,7 +196,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "6\n", ""))
 
     def test_error_report(self):
-        result = cli("-c", "허잇짜 호잇짜!\n뿅 띠또")
+        result = cli("-c", "허잇짜 호잇짜!\n뿅 호잇짜!")
         self.assertEqual((result.returncode, result.stdout), (1, "1\n"))
         example = re.search(r"```\n(도티: .*?)```", README, re.S)[1]
         self.assertEqual(result.stderr, "\n" + example)
@@ -184,8 +204,8 @@ class CliTest(unittest.TestCase):
     def test_error_report_names_the_file(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "오류.hoitja"
-            path.write_text("뿅\n도티", encoding="utf-8")
-            self.assertIn(f"'도티' ({path}:2:1)\n", cli(str(path)).stderr)
+            path.write_text("뿅\n호잇짜!", encoding="utf-8")
+            self.assertIn(f"0개뿐입니다 ({path}:2:1)\n", cli(str(path)).stderr)
 
     def test_hello(self):
         self.assertEqual(cli(str(ROOT / "examples/hello.hoitja")).stdout, "Hello, World!\n")
