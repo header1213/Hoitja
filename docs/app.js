@@ -6,28 +6,17 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const narrow = matchMedia("(max-width: 700px)");
 
-  // 얼굴 그림. 도티는 README의 그림이고, 나머지는 원본 스킨을 베끼지 않고 새로 그렸다.
-  const COLORS = {
-    B: "#8a5a2b", W: "#ffffff", K: "#2a1a0e", Y: "#ffcf5c", R: "#d9433a", // 도티
-    L: "#ffd93b", O: "#e09a1a", S: "#ffe0bd", P: "#f59a8b", // 모자, 챙, 피부, 볼
-  };
-  const FACES = {
-    도티: ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"],
-    잠뜰: ["LLLLLLLL", "LLLLLLLL", "OOOOOOOO", "BBBBBSBB", "BWKSSKWB", "BWKSSKWB", "BPPSSPPB", "BSSRRSSB"],
-    각별: ["LLLLLLLL", "LLLLLLLL", "LKKLLKKL", "LLLLLLLL", "LLKLLKLL", "LLKLLKLL", "LLLLLLLL", "LLLLLLLL"],
-  };
-  const SOMEONE = ["HHHHHHHH", "HHHHHHHH", "HHTTTTHH", "HTTTTTTH", "TKTTTTKT", "TKTTTTKT", "TTTTTTTT", "TTTKKTTT"];
+  // 도티는 README의 그림이고, 다른 이름은 머리와 피부색만 다른 기본 얼굴을 쓴다.
+  const DOTTY = ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"];
+  const BASIC = ["HHHHHHHH", "HHHHHHHH", "HHTTTTHH", "HTTTTTTH", "TKTTTTKT", "TKTTTTKT", "TTTTTTTT", "TTTKKTTT"];
+  const COLORS = { B: "#8a5a2b", W: "#ffffff", K: "#2a1a0e", Y: "#ffcf5c", R: "#d9433a" };
   const HAIR = ["#33313b", "#a8452e", "#3f6fb5", "#7b4fa3", "#3f8a5a", "#b9b4ad"];
   const SKIN = ["#ffe0bd", "#e8b48a", "#a56b46"];
 
-  // 이름마다 머리와 피부색이 정해진 얼굴
   function face(name, size) {
-    let colors = COLORS;
-    if (!Object.hasOwn(FACES, name)) {
-      const sum = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 100003, 7);
-      colors = { ...COLORS, H: HAIR[sum % HAIR.length], T: SKIN[Math.floor(sum / HAIR.length) % SKIN.length] };
-    }
-    const rows = Object.hasOwn(FACES, name) ? FACES[name] : SOMEONE;
+    const sum = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 100003, 7);
+    const colors = { ...COLORS, H: HAIR[sum % HAIR.length], T: SKIN[Math.floor(sum / HAIR.length) % SKIN.length] };
+    const rows = name === "도티" ? DOTTY : BASIC;
     return `<svg class="dotty" viewBox="0 0 8 8" width="${size}" height="${size}" aria-hidden="true">` +
       rows.flatMap((row, y) => [...row].map((c, x) =>
         `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${colors[c]}"/>`)).join("") + "</svg>";
