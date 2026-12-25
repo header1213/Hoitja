@@ -1,5 +1,5 @@
 {
-  const { Machine, HoitjaError, ERRORS, CATCHPHRASE, tokenize, normalize, readValue, literal, printer } = Hoitja;
+  const { Machine, HoitjaError, ERRORS, CATCHPHRASE, OPERATORS, tokenize, normalize, readValue, literal, printer } = Hoitja;
   const $ = (id) => document.getElementById(id);
   const SAVED = "hoitja-code"; // 과제 코드는 뒤에 :과제id를 붙여 저장한다
   const CLEARED = "hoitja-cleared";
@@ -31,10 +31,11 @@
     ["개웃겨서", "맨 위 값 복제"], ["도티 낳음", "값을 꺼내 변수 도티에 저장"], ["도티", "변수 도티의 값 쌓기"],
     [".", "덧셈"], ["?", "곱셈"], [";", "나눗셈 (몫)"], ["@", "나머지"], ["~", "부호 바꾸기"],
     ["오늘할것은", "반복 시작"], ["원투데이하시나", "꺼낸 값이 0이 아니면 반복"],
-    ["#", "줄 끝까지 주석"],
+    ["저기", "조건 시작"], ["지나간다!", "꺼낸 값이 0이면 계속, 아니면 건너뛰기"], ["숨어숨어!", "조건 끝"],
   ];
   const STYLES = {
-    오늘할것은: "loop", 원투데이하시나: "loop", 낳음: "store", 개웃겨서: "store",
+    오늘할것은: "loop", 원투데이하시나: "loop", 저기: "cond", "지나간다!": "cond", "숨어숨어!": "cond",
+    낳음: "store", 개웃겨서: "store",
     호잇짜잇호: "io", 뿅: "io", 폴짝: "io", 입니다: "io",
   };
 
@@ -58,11 +59,21 @@
 
   function paint() {
     spans = new Map();
-    $("paint").replaceChildren(...tokenize(code.value).map(({ kind, text, pos }) => {
+    const tokens = tokenize(code.value);
+    const useful = tokens.filter(({ kind, text }) => kind !== "space" && (kind !== "other" || OPERATORS.has(text)));
+    const names = new Set(useful.filter((_, i) => useful[i + 1]?.text === "낳음").map(({ text }) => text));
+    const style = ({ kind, text }) => {
+      if (kind === "number") return "number";
+      if (kind === "bang") return STYLES[text] ?? "io";
+      if (kind === "other") return OPERATORS.has(text) ? "symbol" : "ignored";
+      return STYLES[text] ?? (names.has(text) ? "" : "ignored"); // 아무 데서도 낳지 않은 이름은 무시된다
+    };
+    $("paint").replaceChildren(...tokens.map((token) => {
+      const { kind, text, pos } = token;
       if (kind === "space") return document.createTextNode(text);
       const span = document.createElement("span");
       span.textContent = text;
-      span.className = kind === "bang" ? "io" : kind === "word" ? STYLES[text] ?? "" : kind;
+      span.className = style(token);
       spans.set(pos, span);
       return span;
     }), "\n");

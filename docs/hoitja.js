@@ -2,23 +2,25 @@
 const Hoitja = (() => {
   const CATCHPHRASE = "왜 나를 낳아..?";
   const ERRORS = {
-    symbol: "문법 오류", name: "낳음 오류", loop: "반복문 오류", undefined: "변수 오류",
-    stack: "빈 스택 오류", zero: "0 나눗셈 오류", input: "입력 오류", char: "문자 오류",
+    name: "낳음 오류", pair: "짝 오류", stack: "빈 스택 오류", zero: "0 나눗셈 오류", input: "입력 오류", char: "문자 오류",
     limit: "한도 오류", // 웹에서만: 브라우저가 멈추지 않도록 크기를 제한한다.
   };
   const ONE = "허잇짜", ZERO = "호잇자";
   const START = "오늘할것은", END = "원투데이하시나", STORE = "낳음", DUP = "개웃겨서";
+  const IF_START = "저기", IF_ZERO = "지나간다!", IF_END = "숨어숨어!";
   const PRINT = "호잇짜!", READ = "!짜잇호", PEEK = "호잇짜잇호";
   const NEWLINE = "뿅", SPACE = "폴짝", CHAR = "입니다";
-  const KEYWORDS = new Set([START, END, STORE, DUP, PEEK, NEWLINE, SPACE, CHAR]);
+  const KEYWORDS = new Set([START, END, IF_START, STORE, DUP, PEEK, NEWLINE, SPACE, CHAR]);
   const OPERATORS = new Set([".", "?", ";", "@", "~"]);
+  // 여는 말과 닫는 말의 짝. 지나간다!는 저기를 닫으면서 숨어숨어!를 연다.
+  const OPENED_BY = { [END]: START, [IF_ZERO]: IF_START, [IF_END]: IF_ZERO };
+  const OPENERS = Object.values(OPENED_BY);
   const MAX_STACK = 100000, MAX_HISTORY = 10000, MAX_VALUE = 1n << 40000n;
 
   const W = "[\\p{L}\\p{N}_]";
   const TOKEN = new RegExp(
-    `(?<space>\\s+)|(?<comment>#[^\\n]*)|(?<bang>${PRINT}|${READ}(?!${W}))` +
-    `|(?<number>(?:${ONE}|${ZERO})+(?!${W}))|(?<word>${W}+)|(?<symbol>.)`, "gsu");
-  const NAME = /^[\p{XID_Start}_]\p{XID_Continue}*$/u;
+    `(?<space>\\s+)|(?<bang>${PRINT}|${IF_ZERO}|${IF_END}|${READ}(?!${W}))` +
+    `|(?<number>(?:${ONE}|${ZERO})+(?!${W}))|(?<word>${W}+)|(?<other>.)`, "gsu");
 
   class HoitjaError extends Error {
     constructor(kind, detail, pos) {
@@ -40,36 +42,44 @@ const Hoitja = (() => {
     });
   }
 
+  // 명령어가 아닌 단어는 모두 변수 이름이 될 수 있고, 뜻이 없는 기호는 무시한다.
   function parse(source) {
-    const program = [], loops = [];
+    const program = [], opened = [];
     for (const { kind, text, pos } of tokenize(source)) {
-      const add = (op, arg) => program.push({ op, arg, pos });
       const fail = (error, detail) => { throw new HoitjaError(error, detail, pos); };
-      if (kind === "space" || kind === "comment") continue;
+      if (kind === "space" || (kind === "other" && !OPERATORS.has(text))) continue;
       if (kind === "number") {
-        add("push", BigInt("0b" + text.replaceAll(ONE, "1").replaceAll(ZERO, "0")));
-      } else if (kind === "bang" || OPERATORS.has(text)) {
-        add(text);
-      } else if (kind === "symbol") {
-        fail("symbol", `여기에 쓸 수 없는 기호입니다: '${text}'`);
-      } else if (text === START) {
-        loops.push({ index: program.length, pos });
-        add(text);
-      } else if (text === END) {
-        if (!loops.length) fail("loop", `짝이 되는 '${START}'이 없습니다`);
-        add(text, loops.pop().index);
-      } else if (text === STORE) {
+        const bits = text.replaceAll(ONE, "1").replaceAll(ZERO, "0");
+        program.push({ op: "push", arg: BigInt(`0b${bits}`), pos });
+        continue;
+      }
+      if (text === STORE) {
         if (program.at(-1)?.op !== "load") fail("name", `'${STORE}' 바로 앞에 변수 이름이 필요합니다`);
         program.at(-1).op = STORE;
-      } else if (KEYWORDS.has(text)) {
-        add(text);
-      } else if (!NAME.test(text)) {
-        fail("symbol", `변수 이름으로 쓸 수 없습니다: '${text}'`);
-      } else {
-        add("load", text);
+        continue;
       }
+      if (kind === "word" && !KEYWORDS.has(text)) {
+        program.push({ op: "load", arg: text, pos });
+        continue;
+      }
+
+      let target = null;
+      const opener = OPENED_BY[text];
+      if (opener) {
+        if (!opened.length) fail("pair", `짝이 되는 '${opener}' 없이 나왔습니다: '${text}'`);
+        target = opened.pop();
+        const found = program[target];
+        if (found.op !== opener) fail("pair", `짝이 맞지 않습니다: '${found.op}' 다음에 '${text}'`);
+        if (text === IF_END) found.arg = program.length + 1; // 0이 아니면 숨어숨어! 다음으로 건너뛴다.
+      }
+      if (OPENERS.includes(text)) opened.push(program.length);
+      program.push({ op: text, arg: target, pos });
     }
-    if (loops.length) throw new HoitjaError("loop", `짝이 되는 '${END}'가 없습니다`, loops.at(-1).pos);
+    if (opened.length) {
+      const { op, pos } = program[opened.at(-1)];
+      const closer = Object.keys(OPENED_BY).find((end) => OPENED_BY[end] === op);
+      throw new HoitjaError("pair", `짝이 되는 '${closer}' 없이 끝났습니다: '${op}'`, pos);
+    }
     return program;
   }
 
@@ -91,10 +101,14 @@ const Hoitja = (() => {
     return bits.replaceAll("1", ONE).replaceAll("0", ZERO) + (value < 0n ? "~" : "");
   }
 
-  // 문장을 출력하는 코드. 글자마다 한 줄씩 쓴다.
+  // 문장을 출력하는 코드. 글자마다 한 줄씩 쓰고, 실행에 영향이 없으면 어떤 글자인지 덧붙인다.
   function printer(text) {
-    return [...normalize(text)].map((c) =>
-      c === " " ? "폴짝" : `${literal(BigInt(c.codePointAt(0)))} ${CHAR}  # ${c}`).join("\n") + "\n";
+    return [...normalize(text)].map((c) => {
+      if (c === " ") return SPACE;
+      if (c === "\n") return NEWLINE;
+      const note = OPERATORS.has(c) || KEYWORDS.has(c) ? "" : ` (${c})`;
+      return `${literal(BigInt(c.codePointAt(0)))} ${CHAR}${note}`;
+    }).join("\n") + "\n";
   }
 
   class Machine {
@@ -171,8 +185,7 @@ const Hoitja = (() => {
       if (op === "push") {
         push(arg);
       } else if (op === "load") {
-        if (!variables.has(arg)) fail("undefined", `지정되지 않은 변수입니다: '${arg}'`);
-        push(variables.get(arg));
+        if (variables.has(arg)) push(variables.get(arg)); // 지정되지 않은 이름은 아무 일도 하지 않는다.
       } else if (op === STORE) {
         need(1);
         variables.set(arg, stack.pop());
@@ -212,7 +225,7 @@ const Hoitja = (() => {
         this.line = null;
         if (value === null) fail("input", `정수나 문자 하나가 아닙니다: '${line.trim()}'`);
         push(value);
-      } else if (op === END) {
+      } else if (op === END || op === IF_ZERO) {
         need(1);
         if (stack.pop() !== 0n) next = arg;
       }
@@ -220,7 +233,7 @@ const Hoitja = (() => {
     }
   }
 
-  return { CATCHPHRASE, ERRORS, HoitjaError, Machine, normalize, tokenize, readValue, literal, printer };
+  return { CATCHPHRASE, ERRORS, OPERATORS, KEYWORDS, HoitjaError, Machine, normalize, tokenize, readValue, literal, printer };
 })();
 
 if (typeof module !== "undefined") module.exports = Hoitja;

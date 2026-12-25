@@ -13,10 +13,8 @@ import unicodedata
 
 CATCHPHRASE = "왜 나를 낳아..?"
 ERRORS = {
-    "symbol": "문법 오류",
     "name": "낳음 오류",
-    "loop": "반복문 오류",
-    "undefined": "변수 오류",
+    "pair": "짝 오류",
     "stack": "빈 스택 오류",
     "zero": "0 나눗셈 오류",
     "input": "입력 오류",
@@ -25,20 +23,23 @@ ERRORS = {
 
 ONE, ZERO = "허잇짜", "호잇자"
 LOOP_START, LOOP_END = "오늘할것은", "원투데이하시나"
+IF_START, IF_ZERO, IF_END = "저기", "지나간다!", "숨어숨어!"
 PRINT, READ, PEEK = "호잇짜!", "!짜잇호", "호잇짜잇호"
 DUP, STORE = "개웃겨서", "낳음"
 NEWLINE, SPACE, CHAR = "뿅", "폴짝", "입니다"
 
-KEYWORDS = {LOOP_START, LOOP_END, PEEK, DUP, STORE, NEWLINE, SPACE, CHAR}
+KEYWORDS = {LOOP_START, LOOP_END, IF_START, PEEK, DUP, STORE, NEWLINE, SPACE, CHAR}
 OPERATORS = set(".?;@~")
+# 여는 말과 닫는 말의 짝. 지나간다!는 저기를 닫으면서 숨어숨어!를 연다.
+OPENED_BY = {LOOP_END: LOOP_START, IF_ZERO: IF_START, IF_END: IF_ZERO}
+OPENERS = set(OPENED_BY.values())
 
-# 단어는 공백과 기호로만 나뉜다. !가 붙는 두 명령어는 단어 전체가 일치해야 한다.
+# 단어는 공백과 기호로만 나뉜다. !가 붙는 명령어는 단어 전체가 일치해야 한다.
 TOKEN = re.compile(
-    rf"(?P<skip>\s+|#[^\n]*)"
-    rf"|(?P<bang>(?<!\w){PRINT}|{READ}(?!\w))"
+    rf"(?P<bang>{PRINT}|{IF_ZERO}|{IF_END}|{READ}(?!\w))"
     rf"|(?P<number>(?:{ONE}|{ZERO})+(?!\w))"
     rf"|(?P<word>\w+)"
-    rf"|(?P<symbol>.)",
+    rf"|(?P<other>.)",
     re.DOTALL,
 )
 
@@ -77,40 +78,47 @@ def normalize(source):
 
 
 def parse(source):
-    """소스 코드를 (명령, 값, 위치) 목록으로 바꾼다. 문법 오류는 실행 전에 모두 잡는다."""
-    source = normalize(source)
-    program, loops = [], []
-    for match in TOKEN.finditer(source):
+    """소스 코드를 (명령, 값, 위치) 목록으로 바꾼다. 짝과 이름 오류는 실행 전에 모두 잡는다.
+
+    명령어가 아닌 단어는 모두 변수 이름이 될 수 있고, 뜻이 없는 기호는 무시한다.
+    """
+    program, opened = [], []
+    for match in TOKEN.finditer(normalize(source)):
         kind, text, pos = match.lastgroup, match.group(), match.start()
-        if kind == "skip":
-            continue
         if kind == "number":
             bits = text.replace(ONE, "1").replace(ZERO, "0")
             program.append(("push", int(bits, 2), pos))
-        elif kind == "bang" or text in OPERATORS:
-            program.append((text, None, pos))
-        elif kind == "symbol":
-            raise HoitjaError("symbol", f"여기에 쓸 수 없는 기호입니다: '{text}'", pos)
-        elif text == LOOP_START:
-            loops.append((len(program), pos))
-            program.append((text, None, pos))
-        elif text == LOOP_END:
-            if not loops:
-                raise HoitjaError("loop", f"짝이 되는 '{LOOP_START}'이 없습니다", pos)
-            program.append((text, loops.pop()[0], pos))
-        elif text == STORE:
+            continue
+        if kind == "other" and text not in OPERATORS:
+            continue
+        if text == STORE:
             if not program or program[-1][0] != "load":
                 raise HoitjaError("name", f"'{STORE}' 바로 앞에 변수 이름이 필요합니다", pos)
             _, name, name_pos = program.pop()
             program.append((STORE, name, name_pos))
-        elif text in KEYWORDS:
-            program.append((text, None, pos))
-        elif not text.isidentifier():
-            raise HoitjaError("symbol", f"변수 이름으로 쓸 수 없습니다: '{text}'", pos)
-        else:
+            continue
+        if kind == "word" and text not in KEYWORDS:
             program.append(("load", text, pos))
-    if loops:
-        raise HoitjaError("loop", f"짝이 되는 '{LOOP_END}'가 없습니다", loops[-1][1])
+            continue
+
+        target = None
+        if text in OPENED_BY:
+            opener = OPENED_BY[text]
+            if not opened:
+                raise HoitjaError("pair", f"짝이 되는 '{opener}' 없이 나왔습니다: '{text}'", pos)
+            target = opened.pop()
+            found, _, found_pos = program[target]
+            if found != opener:
+                raise HoitjaError("pair", f"짝이 맞지 않습니다: '{found}' 다음에 '{text}'", pos)
+            if text == IF_END:  # 0이 아니면 숨어숨어! 다음으로 건너뛴다.
+                program[target] = (found, len(program) + 1, found_pos)
+        if text in OPENERS:
+            opened.append(len(program))
+        program.append((text, target, pos))
+    if opened:
+        text, _, pos = program[opened[-1]]
+        closer = next(end for end, start in OPENED_BY.items() if start == text)
+        raise HoitjaError("pair", f"짝이 되는 '{closer}' 없이 끝났습니다: '{text}'", pos)
     return program
 
 
@@ -154,9 +162,8 @@ def run(source, stdin=None, stdout=None, stack=None):
         if op == "push":
             stack.append(arg)
         elif op == "load":
-            if arg not in variables:
-                raise HoitjaError("undefined", f"지정되지 않은 변수입니다: '{arg}'", pos)
-            stack.append(variables[arg])
+            if arg in variables:  # 지정되지 않은 이름은 아무 일도 하지 않는다.
+                stack.append(variables[arg])
         elif op == STORE:
             need(1)
             variables[arg] = stack.pop()
@@ -205,7 +212,7 @@ def run(source, stdin=None, stdout=None, stack=None):
                 raise HoitjaError(
                     "input", f"정수나 문자 하나가 아닙니다: '{line.strip()}'", pos)
             stack.append(value)
-        elif op == LOOP_END:
+        elif op == LOOP_END or op == IF_ZERO:
             need(1)
             if stack.pop() != 0:
                 pc = arg
