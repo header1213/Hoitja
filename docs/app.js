@@ -6,13 +6,32 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const narrow = matchMedia("(max-width: 700px)");
 
-  // README의 도티 그림
-  const FACE = ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"];
-  const COLORS = { B: "#8a5a2b", W: "#ffffff", K: "#2a1a0e", Y: "#ffcf5c", R: "#d9433a" };
-  const dotty = (size) =>
-    `<svg class="dotty" viewBox="0 0 8 8" width="${size}" height="${size}" aria-hidden="true">` +
-    FACE.flatMap((row, y) => [...row].map((c, x) =>
-      `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${COLORS[c]}"/>`)).join("") + "</svg>";
+  // 얼굴 그림. 도티는 README의 그림이고, 나머지는 원본 스킨을 베끼지 않고 새로 그렸다.
+  const COLORS = {
+    B: "#8a5a2b", W: "#ffffff", K: "#2a1a0e", Y: "#ffcf5c", R: "#d9433a", // 도티
+    L: "#ffd93b", O: "#e09a1a", S: "#ffe0bd", P: "#f59a8b", // 모자, 챙, 피부, 볼
+  };
+  const FACES = {
+    도티: ["BBBBBBBB", "BBBBBBBB", "BBBBBBBB", "BWKYYKWB", "YWKYYKWY", "RRYYYYRR", "YYYYYYYY", "YYYRRYYY"],
+    잠뜰: ["LLLLLLLL", "LLLLLLLL", "OOOOOOOO", "BBSSSSBB", "BKSSSSKB", "BKSSSSKB", "BPSSSSPB", "BSSRRSSB"],
+    각별: ["LLLLLLLL", "LLLLLLLL", "LKKLLKKL", "LLLLLLLL", "LLKLLKLL", "LLKLLKLL", "LLLLLLLL", "LLLLLLLL"],
+  };
+  const SOMEONE = ["HHHHHHHH", "HHHHHHHH", "HHTTTTHH", "HTTTTTTH", "TKTTTTKT", "TKTTTTKT", "TTTTTTTT", "TTTKKTTT"];
+  const HAIR = ["#33313b", "#a8452e", "#3f6fb5", "#7b4fa3", "#3f8a5a", "#b9b4ad"];
+  const SKIN = ["#ffe0bd", "#e8b48a", "#a56b46"];
+
+  // 이름마다 머리와 피부색이 정해진 얼굴
+  function face(name, size) {
+    let colors = COLORS;
+    if (!Object.hasOwn(FACES, name)) {
+      const sum = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 100003, 7);
+      colors = { ...COLORS, H: HAIR[sum % HAIR.length], T: SKIN[Math.floor(sum / HAIR.length) % SKIN.length] };
+    }
+    const rows = Object.hasOwn(FACES, name) ? FACES[name] : SOMEONE;
+    return `<svg class="dotty" viewBox="0 0 8 8" width="${size}" height="${size}" aria-hidden="true">` +
+      rows.flatMap((row, y) => [...row].map((c, x) =>
+        `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${colors[c]}"/>`)).join("") + "</svg>";
+  }
 
   const COMMANDS = [
     ["허잇짜", "이진수 1"], ["호잇자", "이진수 0"],
@@ -97,7 +116,7 @@
     const all = [...(machine?.variables ?? [])];
     $("babies").replaceChildren(...all.slice(0, 9).map(([name, value]) => {
       const baby = document.createElement("figure");
-      baby.innerHTML = `<span></span><span></span>${dotty(32)}`;
+      baby.innerHTML = `<span></span><span></span>${face(name, 36)}`;
       baby.children[0].textContent = name;
       baby.children[1].textContent = shorten(value);
       return baby;
@@ -403,7 +422,7 @@
   };
   addEventListener("resize", drawStack);
 
-  $("bubble").insertAdjacentHTML("afterend", dotty(64));
+  $("bubble").insertAdjacentHTML("afterend", face("도티", 64));
   let saved = null;
   try { saved = localStorage.getItem(SAVED); } catch { /* 저장소를 쓸 수 없는 환경 */ }
   code.value = saved?.trim() ? saved : EXAMPLES[0].code;
