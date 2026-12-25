@@ -1,7 +1,8 @@
 {
   const { Machine, HoitjaError, ERRORS, CATCHPHRASE, tokenize, normalize, readValue, literal, printer } = Hoitja;
   const $ = (id) => document.getElementById(id);
-  const SAVED = "hoitja-code";
+  const SAVED = "hoitja-code"; // 과제 코드는 뒤에 :과제id를 붙여 저장한다
+  const CLEARED = "hoitja-cleared";
   const OUTPUT_LIMIT = 20000; // 화면에 보여줄 출력의 최대 글자 수
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const narrow = matchMedia("(max-width: 700px)");
@@ -41,9 +42,15 @@
   let mode = "idle"; // idle, running, paused, input, done, error
   let resume = false; // 입력을 받은 뒤 이어서 달릴지
   let timer = 0;
+  let current = null; // 고른 도전 과제. 없으면 자유롭게 쓰는 중
   let spans = new Map(); // 코드 위치 → 칠한 단어
 
   const code = $("code");
+  // 저장소를 쓸 수 없는 환경에서는 저장하지 않고 그냥 넘어간다.
+  const load = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const save = (key, text) => { try { localStorage.setItem(key, text); } catch { /* 저장 안 함 */ } };
+  const slot = () => (current ? `${SAVED}:${current.id}` : SAVED);
+  const cleared = new Set((load(CLEARED) ?? "").split(",").filter((id) => CHALLENGES.some((c) => c.id === id)));
   const shorten = (value) => {
     const text = String(value);
     return text.length > 12 ? `${text.slice(0, 5)}…${text.slice(-4)}` : text;
@@ -146,6 +153,8 @@
     machine = null;
     mode = "idle";
     $("error").hidden = true;
+    $("verdict").hidden = true;
+    $("output").hidden = false;
     mark("now", -1);
     say("호잇짜!");
     draw();
@@ -206,12 +215,15 @@
       $("line").focus({ preventScroll: true });
       lookAtBoard();
     }
-    if (!still.matches) {
-      const hero = $("hero");
-      hero.classList.remove("hop");
-      void hero.offsetWidth; // 애니메이션을 처음부터 다시
-      hero.classList.add("hop");
-    }
+    hop();
+  }
+
+  function hop() {
+    if (still.matches) return;
+    const hero = $("hero");
+    hero.classList.remove("hop");
+    void hero.offsetWidth; // 애니메이션을 처음부터 다시
+    hero.classList.add("hop");
   }
 
   function run() {
@@ -285,13 +297,113 @@
   };
 
   function edited() {
-    try { localStorage.setItem(SAVED, code.value); } catch { /* 저장할 수 없으면 그냥 둔다 */ }
+    save(slot(), code.value);
     notice("");
     if (location.hash) history.replaceState(null, "", location.pathname);
     paint();
     if (mode !== "idle") reset();
   }
   code.oninput = edited;
+
+  // 도전 과제
+  function pairs(list) {
+    return list.flatMap(([name, value]) => {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = name;
+      dd.textContent = value === "" ? "(없음)" : value;
+      return [dt, dd];
+    });
+  }
+
+  function drawLevels() {
+    const make = (label, name, challenge) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.title = name;
+      button.ariaLabel = `${name}${cleared.has(challenge?.id) ? " (통과)" : ""}`;
+      button.ariaPressed = String(challenge === current);
+      button.className = !challenge ? "free" : cleared.has(challenge.id) ? "cleared" : "";
+      button.onclick = () => choose(challenge);
+      return button;
+    };
+    $("levels").replaceChildren(make("자유롭게", "자유롭게 쓰기", null),
+      ...CHALLENGES.map((c, i) => make(i + 1, `${i + 1}. ${c.title}`, c)));
+    $("progress").textContent = `${cleared.size} / ${CHALLENGES.length}`;
+    $("mission").hidden = !current;
+    if (!current) return;
+    const { title, task, cases: [first] } = current;
+    $("mission").querySelector("h3").textContent = `${CHALLENGES.indexOf(current) + 1}. ${title}`;
+    $("task").textContent = task;
+    $("sample").replaceChildren(...pairs([
+      ...(first.input.length ? [["입력 예시", first.input.join("\n")]] : []), ["출력 예시", first.output],
+    ]));
+    $("tip").textContent = current.hint;
+  }
+
+  // 과제마다 코드를 따로 저장하므로 옮겨 다녀도 쓰던 코드가 남는다.
+  function choose(challenge) {
+    current = challenge;
+    const saved = load(slot());
+    code.value = saved ?? (challenge ? "" : EXAMPLES[0].code);
+    $("tip").hidden = true;
+    notice("");
+    drawLevels();
+    paint();
+    reset();
+    $("levels").querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  $("hint").onclick = () => { $("tip").hidden = !$("tip").hidden; };
+
+  $("grade").onclick = () => {
+    reset();
+    const result = grade(Hoitja, current, normalize(code.value));
+    const title = document.createElement("strong");
+    const parts = [title];
+    if (result.ok) {
+      cleared.add(current.id);
+      save(CLEARED, [...cleared].join(","));
+      drawLevels();
+      const next = CHALLENGES[CHALLENGES.indexOf(current) + 1];
+      title.textContent = cleared.size === CHALLENGES.length ? "모든 과제 통과!" : "통과!";
+      const text = document.createElement("p");
+      text.textContent = `${result.total}가지 경우를 모두 맞혔습니다.`;
+      parts.push(text);
+      if (next) {
+        const button = document.createElement("button");
+        button.className = "primary";
+        button.textContent = `다음: ${next.title}`;
+        button.onclick = () => {
+          choose(next);
+          $("mission").scrollIntoView({ block: "center", behavior: still.matches ? "auto" : "smooth" });
+        };
+        parts.push(button);
+      }
+      say("호잇짜!!");
+      hop();
+    } else {
+      title.textContent = result.error ? `${ERRORS[result.error.kind]} (${result.error.where(normalize(code.value))})` : "아직 아니에요";
+      const list = document.createElement("dl");
+      list.append(...pairs([
+        ...(result.input.length ? [["입력", result.input.join("\n")]] : []),
+        ["정답", result.expected], ["내 출력", result.actual.slice(0, 500)],
+      ]));
+      const text = document.createElement("p");
+      text.textContent = result.error?.detail ?? result.reason;
+      if (text.textContent) parts.push(text);
+      parts.push(list);
+      say(result.error ? CATCHPHRASE : "한 번 더!", Boolean(result.error));
+      if (result.error) mark("bad", result.error.pos);
+    }
+    $("verdict").replaceChildren(...parts);
+    $("verdict").classList.toggle("bad", !result.ok);
+    $("verdict").hidden = false;
+    $("verdict").scrollTop = 0;
+    $("output").hidden = true;
+    $("status").textContent = `${result.passed} / ${result.total} 통과`;
+    lookAtBoard();
+  };
 
   function insertLines(text) {
     const before = code.value.slice(0, code.selectionStart);
@@ -390,7 +502,9 @@
     if (!location.hash.startsWith(SHARE)) return;
     try {
       const text = await unpack(location.hash.slice(SHARE.length));
+      current = null;
       code.value = text;
+      drawLevels();
       paint();
       reset();
       notice("공유받은 코드를 열었습니다. 고치기 전까지 쓰던 코드는 그대로 저장돼 있습니다.");
@@ -403,8 +517,10 @@
   $("example").replaceChildren(new Option("고르기", ""), ...EXAMPLES.map(({ name }, i) => new Option(name, i)));
   $("example").onchange = ({ target }) => {
     if (target.value === "") return;
+    current = null; // 풀던 과제의 코드를 덮어쓰지 않는다
     code.value = EXAMPLES[target.value].code;
     target.value = "";
+    drawLevels();
     reset();
     edited();
     $("editor").scrollTop = 0;
@@ -412,12 +528,12 @@
   addEventListener("resize", drawStack);
 
   $("bubble").insertAdjacentHTML("afterend", face("도티", 64));
-  let saved = null;
-  try { saved = localStorage.getItem(SAVED); } catch { /* 저장소를 쓸 수 없는 환경 */ }
+  const saved = load(SAVED);
   code.value = saved?.trim() ? saved : EXAMPLES[0].code;
   paint();
   convert();
   $("text").oninput();
+  drawLevels();
   reset();
   openShared();
 }
