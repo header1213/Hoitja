@@ -38,6 +38,31 @@ ODD = ["낳음", "오늘할것은", "원투데이하시나", "!", "+", "3도티"
 LINES = ["3", "-7", "A", "가", " ", "잠뜰", "", " +5 ", "🟨", "1.5"]
 
 
+GRADER = """
+const Hoitja = require("./docs/hoitja.js");
+const { CHALLENGES, grade } = require("./docs/challenges.js");
+"""
+SOLUTIONS = {
+    "five": "허잇짜호잇자허잇짜 호잇짜!",
+    "plus-one": "!짜잇호 허잇짜. 호잇짜!",
+    "square": "!짜잇호 개웃겨서? 호잇짜!",
+    "minus": "!짜잇호 !짜잇호~. 호잇짜!",
+    "reverse": "!짜잇호 !짜잇호 호잇짜! 폴짝 호잇짜!",
+    "next-letter": "!짜잇호 허잇짜. 입니다",
+    "odd": "!짜잇호 허잇짜호잇자@ 호잇짜!",
+    "sum-product": "!짜잇호 도티 낳음 !짜잇호 잠뜰 낳음 도티 잠뜰. 호잇짜! 폴짝 도티 잠뜰? 호잇짜!",
+    "countdown": "!짜잇호 오늘할것은 호잇짜잇호 폴짝 허잇짜~. 개웃겨서 원투데이하시나",
+    "sum-to": "!짜잇호 도티 낳음 호잇자 오늘할것은 도티. 도티 허잇짜~. 도티 낳음 도티 원투데이하시나 호잇짜!",
+    "nonzero": "!짜잇호 도티 낳음 도티 도티. 도티 허잇짜.; 호잇짜!",
+    "prime": """!짜잇호 도티 낳음 도티 잠뜰 낳음 호잇자
+        오늘할것은
+            도티 잠뜰@ 띠또 낳음 띠또 띠또. 띠또 허잇짜.; ~ 허잇짜..
+            잠뜰 허잇짜~. 잠뜰 낳음
+        잠뜰 원투데이하시나
+        허잇짜호잇자~. 개웃겨서? 띠또 낳음 띠또 띠또. 띠또 허잇짜.; ~ 허잇짜. 호잇짜!""",
+}
+
+
 def python_result(case):
     out = io.StringIO()
     stdin = io.StringIO("".join(line + "\n" for line in case["lines"]))
@@ -123,6 +148,32 @@ class PlaygroundTest(unittest.TestCase):
             out = io.StringIO()
             hoitja.run(code, io.StringIO(), out)
             self.assertEqual(out.getvalue(), text)
+
+    def test_challenges(self):
+        """모범 답안이 통과하고, 답안을 조금씩 망가뜨리면 떨어지는지 확인한다."""
+        for challenge in self.node(GRADER + "console.log(JSON.stringify(CHALLENGES))"):
+            for case in challenge["cases"]:
+                out = io.StringIO()
+                stdin = io.StringIO("".join(line + "\n" for line in case["input"]))
+                hoitja.run(SOLUTIONS[challenge["id"]], stdin, out)
+                self.assertEqual(out.getvalue().rstrip(), case["output"], challenge["id"])
+        results = self.node(GRADER + r"""
+            const solutions = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const run = (c, source) => grade(Hoitja, c, source);
+            console.log(JSON.stringify(CHALLENGES.map((c) => ({
+              id: c.id,
+              right: run(c, solutions[c.id]).ok,
+              empty: run(c, "").ok,
+              fixed: c.cases[0].input.length > 0 && run(c, Hoitja.printer(c.cases[0].output)).ok,
+              more: run(c, solutions[c.id] + " !짜잇호").reason,
+              loop: run(c, "오늘할것은 허잇짜 원투데이하시나").reason,
+              error: run(c, "띠또").error?.kind,
+            }))));
+        """, SOLUTIONS)
+        self.assertEqual([r["id"] for r in results], list(SOLUTIONS))
+        for r in results:
+            self.assertEqual((r["right"], r["empty"], r["fixed"], r["error"]), (True, False, False, "undefined"), r)
+            self.assertTrue(r["more"] and r["loop"], r)
 
     def test_examples_match_files(self):
         examples = self.node('console.log(JSON.stringify(require("./docs/examples.js")))')

@@ -23,6 +23,7 @@
   <section id="board">
     <div class="top"><h2>출력</h2><span id="status"></span></div>
     <pre id="output" tabindex="0" aria-label="출력"></pre>
+    <div id="verdict" role="status" hidden></div>
     <form id="ask" hidden>
       <label for="line">정수나 문자 하나를 입력하세요</label>
       <div class="row"><input id="line" autocomplete="off" enterkeyhint="send"><button class="primary">넣기</button></div>
@@ -53,14 +54,28 @@
   </section>
 
   <section>
-    <h2><label for="code">코드</label></h2>
-    <div id="editor">
-      <div class="page">
-        <pre id="paint" aria-hidden="true"></pre>
-        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
-      </div>
-    </div>
+    <h2>도전 과제 <span id="progress"></span></h2>
+    <div id="levels"></div>
   </section>
+
+  <div class="work">
+    <div id="mission" hidden>
+      <h3></h3>
+      <p id="task"></p>
+      <dl id="sample"></dl>
+      <div class="row"><button id="grade" class="primary">채점하기</button><button id="hint">힌트</button></div>
+      <p id="tip" hidden></p>
+    </div>
+    <section>
+      <h2><label for="code">코드</label></h2>
+      <div id="editor">
+        <div class="page">
+          <pre id="paint" aria-hidden="true"></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <section>
     <h2>명령어</h2>
@@ -89,6 +104,7 @@
 
 <script src="hoitja.js"></script>
 <script src="examples.js"></script>
+<script src="challenges.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
